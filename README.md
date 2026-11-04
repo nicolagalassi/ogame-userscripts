@@ -49,12 +49,11 @@ constraints for third-party tools. The load-bearing ones:
 [API-NOTES.md](API-NOTES.md) documents which OGame endpoints are usable and the compliance
 constraint attached to each one. Read it before adding anything that touches game data.
 
-## Archive
+## PrOGect
 
-[`archived/progect/`](archived/progect/) holds **PrOGect**, the full companion tool this repository
-started as (planet overview, fleet helpers, expeditions, statistics, empire view), forked from
-[OGLight](https://openuserjs.org/users/nullNaN) 5.3.3. It is no longer developed but still runs, and
-its dev tooling moved with it. See the README in that folder.
+**PrOGect**, the full companion tool this repository started as (planet overview, fleet helpers,
+expeditions, statistics, empire view), forked from [OGLight](https://openuserjs.org/users/nullNaN)
+5.3.3, lives in its own repository again: [nicolagalassi/PrOGect](https://github.com/nicolagalassi/PrOGect).
 
 ## Credits
 
