@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OGame Orion Calculator
 // @namespace    https://github.com/nicolagalassi
-// @version      1.6.1
+// @version      1.7.0
 // @description  Project Orion, on every OGame universe: what each scanned anomaly and each active mission pays per hour of lithium production, best first; a launch plan per anomaly that keeps the lithium for the anomalies already under way; how many scans the lithium can pay for without starving them; and an archive with daily results of every anomaly taken on (level, stars, PvP/PvE, type, lithium, rewards collected, ships received, fuel spent, ships lost). Display only.
 // @author       nicolagalassi
 // @match        https://*.ogame.gameforge.com/game/*
@@ -130,6 +130,15 @@
   "Lithium" box (production, scans possible, free, held back, in the bar, and every anomaly remembered
   with its switch). Texts in Italian on an Italian game, English otherwise. The "Anomaly archive" button
   above the Orion tabs is gone.
+  WAVE SIMULATOR (1.7.0, moved here from "OGLight Orion Addons", which no longer has it): on every wave of
+  an anomaly mission the game's "Sim" button is replaced, as in Future, by one that opens the simulator
+  picked in OGLight (Osims, OGame Tools, battlesim; the first one without OGLight) in ONE new tab,
+  pre-filled: the wave attacks - its ships, research, class and bonuses exactly as the game offers them
+  "for a compatible battle simulator" on the wave's API button (its tooltip as a fallback) - and you
+  defend: the fleets of yours at the anomaly when the wave lands (from the mission's fleet list), your
+  combat research, class and lifeform bonuses from OGLight with OGLight's own rules. No game action, no
+  request: data leaves only on the player's click, in the link's fragment, as OGLight's spy-report
+  simulator button does.
   Export: a CSV with one line per day, or the whole archive as JSON (files saved on your own computer,
   only when clicked).
   Under the left menu, like OGLight's daily expedition box, a small box shows TODAY's rewards collected
@@ -184,7 +193,10 @@ onDomReady(function()
             kHeld:'Da tenere', kHeldSub:n => `per ${n} anomali${n === 1 ? 'a' : 'e'} in corso`, kBar:'In cassa',
             noneRemembered:'Nessuna anomalia in corso in memoria. Se ne hai, apri una volta la panoramica delle missioni.',
             warnShort:'<b>Attenzione:</b> scansionare ora lascia troppo poco litio per riscattare le anomalie in corso. Mancano già {v}, prima di qualsiasi scansione.',
-            warnFree:'<b>Attenzione:</b> scansionare ora lascia troppo poco litio per riscattare le anomalie in corso. Sono liberi solo {free} e una scansione costa {cost}.' },
+            warnFree:'<b>Attenzione:</b> scansionare ora lascia troppo poco litio per riscattare le anomalie in corso. Sono liberi solo {free} e una scansione costa {cost}.',
+            simOpen:'Simula questa ondata in {tool} (nuova scheda): l’ondata attacca, la tua flotta all’anomalia difende',
+            simNoOgl:'OGLight non è attivo su questa pagina: ricerche e bonus della tua flotta non sono compilati',
+            simNoShips:'Nessuna tua flotta è all’anomalia quando arriva questa ondata: compilata solo l’ondata' },
         en: {
             res:{ metal:'Metal', crystal:'Crystal', deuterium:'Deuterium' },
             over:'over, due now', endsIn:'ends in {h}', soFar:'so far', back:'back',
@@ -208,7 +220,10 @@ onDomReady(function()
             kHeld:'Held back', kHeldSub:n => `for ${n} anomal${n === 1 ? 'y' : 'ies'} under way`, kBar:'In the bar',
             noneRemembered:'No anomaly under way remembered. If you have some, open the missions overview once.',
             warnShort:'<b>Warning:</b> scanning now leaves too little lithium to redeem every anomaly under way. They are already short by {v}, before any scan.',
-            warnFree:'<b>Warning:</b> scanning now leaves too little lithium to redeem every anomaly under way. Only {free} is free and one scan costs {cost}.' },
+            warnFree:'<b>Warning:</b> scanning now leaves too little lithium to redeem every anomaly under way. Only {free} is free and one scan costs {cost}.',
+            simOpen:'Simulate this wave in {tool} (new tab): the wave attacks, your fleet at the anomaly defends',
+            simNoOgl:'OGLight is not running on this page: your fleet’s research and bonuses are not filled in',
+            simNoShips:'None of your fleets is at the anomaly when this wave lands: only the wave is filled in' },
     })[LANG];
     // "{x}" placeholders filled from an object
     const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, k) => k in values ? values[k] : all);
@@ -851,6 +866,205 @@ onDomReady(function()
         return shown.length !== rendered.length || shown.some(card => !rendered.includes(card));
     };
 
+
+    // =====================================================================================================
+    // WAVE SIMULATOR (1.7.0) - see the header. Moved here from OGLight Orion Addons (its PART 2).
+    // =====================================================================================================
+    const sim = (() =>
+    {
+        // The simulators OGLight offers, copied from its Util.simList (identical in 5.3.3 and 5.4.2): the KEYS
+        // must match byte for byte, because OGLight stores the chosen key in window.ogl.db.options.sim.
+        // OGLight builds every link the same way, base + language + '#prefill=', so this does too.
+        const SIMULATORS =
+        {
+            battlesim: { name:'battlesim.logserver.net', base:'https://battlesim.logserver.net/' },
+            'simulator.ogame-tools': { name:'simulator.ogame-tools.com', base:'https://simulator.ogame-tools.com/' },
+            Osims: { name:'Osims', base:'https://www.ogameutilities.it/Osims/' },
+        };
+
+        const ogl = () => { try { return window.ogl && window.ogl.db ? window.ogl : null; } catch(e) { return null; } };
+
+        // OGLight's choice lives in OGLight's private storage, readable only through window.ogl, which does
+        // not exist on a page where OGLight did not start. So it is copied to localStorage whenever it can
+        // be read (the same key the Addons used, so an earlier choice is kept), and the copy used otherwise.
+        const SIM_KEY = 'orionAddons.sim';
+        const chosen = o =>
+        {
+            let key = o?.db?.options?.sim;
+            try { if(SIMULATORS[key]) localStorage.setItem(SIM_KEY, key); else key = localStorage.getItem(SIM_KEY); }
+            catch(e) { /* storage blocked */ }
+            return SIMULATORS[key] || SIMULATORS[Object.keys(SIMULATORS)[0]];
+        };
+
+        // <technology-icon> attribute → OGame unit id (the tooltip fallback and the player's own fleets)
+        const UNIT_IDS =
+        {
+            transportersmall:202, transporterlarge:203, fighterlight:204, fighterheavy:205, cruiser:206,
+            battleship:207, colonyship:208, recycler:209, espionageprobe:210, bomber:211, solarsatellite:212,
+            destroyer:213, deathstar:214, interceptor:215, resbuggy:217, reaper:218, explorer:219,
+            weaponstechnology:109, shieldingtechnology:110, shiparmortechnology:111,
+        };
+
+        // a fleet tooltip (.fleetTooltip): { ships:{id:{count}}, research:{id:{level}} }
+        const readFleetTooltip = tooltip =>
+        {
+            const fleet = { ships:{}, research:{} };
+            tooltip?.querySelectorAll('.fleetTooltipRow').forEach(row =>
+            {
+                const icon = row.querySelector('technology-icon');
+                const name = icon ? Array.from(icon.attributes).map(a => a.name).find(n => n in UNIT_IDS) : null;
+                if(!name) return;
+                const id = UNIT_IDS[name];
+                const value = parseNumber(row.querySelector('.fleetTooltipCount')?.textContent);
+                if(id >= 109 && id <= 111) fleet.research[id] = { level:value };
+                else fleet.ships[id] = { count:(fleet.ships[id]?.count || 0) + value };
+            });
+            return fleet;
+        };
+
+        // The wave as the game offers it "for a compatible battle simulator": the tooltip of the wave's API
+        // button holds <input value='{json}'> with its ships, research, class and bonuses (as Future reads it).
+        const readWaveApi = button =>
+        {
+            const tip = button?.getAttribute('data-tooltip-title') || button?.getAttribute('title') || '';
+            const raw = /value='([^']*)'/.exec(tip)?.[1] || /value="([^"]*)"/.exec(tip)?.[1];
+            if(!raw) return null;
+            try
+            {
+                const data = JSON.parse(raw.replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/&amp;/g, '&'));
+                return data && typeof data.coords === 'string' ? data : null;
+            }
+            catch(e) { return null; }
+        };
+
+        const planetOf = coords => { const [galaxy, system, position] = String(coords || '0:0:0').split(':').map(v => parseInt(v, 10) || 0); return { galaxy, system, position }; };
+        const coordsOfLink = link =>
+        {
+            const params = link ? new URL(link.href, location.href).searchParams : null;
+            return params ? [params.get('galaxy'), params.get('system'), params.get('position')].map(v => parseInt(v, 10) || 0).join(':') : '';
+        };
+
+        // the attacking side: the wave, exact from its API data, or from its tooltip when there is none
+        const waveSide = (waveRow, gameButton) =>
+        {
+            const api = readWaveApi(gameButton.parentElement?.querySelector('.waveApiButton') || waveRow.querySelector('.waveApiButton'));
+            if(api)
+            {
+                const research = {}, ships = {}, base = {};
+                Object.entries(api.researches || {}).forEach(([id, level]) => { research[id] = { level } });
+                Object.entries(api.ships || {}).forEach(([id, x]) =>
+                {
+                    if(!x?.amount) return;
+                    ships[id] = { count:x.amount };
+                    base[id] = { weapon:x.weapon || 0, shield:x.shield || 0, armor:x.armor || 0, cargo:x.cargo || 0, speed:x.speed || 0 };
+                });
+                return { coords:api.coords, side:{ planet:planetOf(api.coords), research, class:api.characterClassId || 0, allianceClass:api.allianceClassId || 0, ships,
+                    lifeformBonuses:{ BaseStatsBooster:base, CharacterClassBooster:api.bonuses?.characterClassBooster || {} } } };
+            }
+            const wave = readFleetTooltip(waveRow.querySelector('.fleetTooltip'));
+            const coords = coordsOfLink(waveRow.querySelector('a[href*="galaxy="]'));
+            return { coords, side:{ planet:planetOf(coords), research:wave.research, ships:wave.ships } };
+        };
+
+        // Your fleets at the anomaly when the wave lands. The mission lists every fleet with the seconds to
+        // its next event: for a fleet HOLDING there that is when it leaves, for one flying IN when it arrives.
+        const ownFleetAt = (mission, waveSeconds) =>
+        {
+            const ships = {};
+            mission.querySelectorAll('.missionFleetEvents .fleetEventRow.own').forEach(row =>
+            {
+                if(row.classList.contains('returning')) return;
+                const seconds = parseNumber(row.querySelector('.feTimer')?.getAttribute('data-seconds'));
+                const holding = row.classList.contains('holding');
+                if(holding ? seconds < waveSeconds : seconds > waveSeconds) return;
+                Object.entries(readFleetTooltip(row.querySelector('.feDirection .fleetTooltip')).ships).forEach(([id, ship]) => { ships[id] = { count:(ships[id]?.count || 0) + ship.count }; });
+            });
+            return ships;
+        };
+
+        // your side: combat research, class and lifeform bonuses with OGLight's own rules (its
+        // Util.genTrashsimLink, MIT). False when OGLight is not there to give them.
+        const fillPlayer = (player, o) =>
+        {
+            if(!o) return false;
+            try
+            {
+                const planet = o.currentPlanet?.obj || {};
+                [109, 110, 111, 114, 115, 117, 118].forEach(id => { player.research[id] = { level:planet[id] || 0 }; });
+                player.class = o.account?.class;
+                player.characterClassesEnabled = true;
+                player.allianceClass = o.db.allianceClass || 0;
+                let bonus = 0;
+                if(o.account?.class == 2) bonus += 2 + Math.floor((o.db.lfBonuses?.['Characterclasses' + o.account.class]?.bonus || 0) / 50);   // general
+                if(o.db.allianceClass == 1) bonus++;                                                                                              // warriors
+                [109, 110, 111].forEach(id => { player.research[id].level += bonus; });
+                player.lifeformBonuses = { BaseStatsBooster:{}, CharacterClassBooster:{ [o.account?.class]:(o.db.lfBonuses?.['Characterclasses' + o.account?.class]?.bonus || 0) / 100 } };
+                (o.shipsList || Object.keys(player.ships)).forEach(id =>
+                {
+                    const boost = player.lifeformBonuses.BaseStatsBooster[id] = {};
+                    Object.entries(o.db.lfBonuses?.[id] || {}).forEach(([key, value]) =>
+                    {
+                        if(key == 'fuel') { if(value) player.lifeformBonuses.ShipFuelConsumption = Math.abs(value / 100); }
+                        else boost[key] = value / 100;
+                    });
+                });
+                return true;
+            }
+            catch(e) { return false; }
+        };
+
+        const notify = (message, error) =>
+        {
+            if(typeof window.fadeBox === 'function') { try { window.fadeBox(message, !!error); return; } catch(e) { /* fall through */ } }
+            console.info('[Orion Calculator] ' + message);
+        };
+
+        const open = (mission, waveRow, gameButton) =>
+        {
+            const o = ogl();
+            const wave = waveSide(waveRow, gameButton);
+            const waveSeconds = parseNumber(waveRow.querySelector('.missionCountdown')?.getAttribute('data-seconds'));
+            const mine = ownFleetAt(mission, waveSeconds);
+            const defender = { planet:planetOf(wave.coords), research:{}, ships:mine, resources:{}, defence:{} };
+            const withTechs = fillPlayer(defender, o);
+            const server = location.hostname.split('.')[0];
+            const lang = (o?.account?.lang == 'us' ? 'en' : o?.account?.lang == 'ar' ? 'es' : o?.account?.lang) || server.split('-')[1] || 'en';
+            const data = { settings:{ server }, 0:[wave.side], 1:[defender] };
+            window.open(chosen(o).base + lang + '#prefill=' + btoa(JSON.stringify(data)), '_blank', 'noopener');
+            if(!withTechs) notify(L.simNoOgl, true);
+            else if(!Object.keys(mine).length) notify(L.simNoShips);
+        };
+
+        const iconFont = () => { try { return Array.from(document.fonts || []).some(f => /Material Icons/i.test(f.family)); } catch(e) { return false; } };
+
+        // The game's Sim button of every wave gives way to ours, in the same place (as in Future). The game's
+        // button is only hidden.
+        const place = () =>
+        {
+            document.querySelectorAll('.anomalyMission .waveSimButton:not([data-orion-sim])').forEach(gameButton =>
+            {
+                gameButton.setAttribute('data-orion-sim', '1');
+                const waveRow = gameButton.closest('.missionDetailsRow') || gameButton.closest('tr, .row');
+                const mission = gameButton.closest('.anomalyMission');
+                if(!waveRow || !mission) return;
+
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'orionSimButton' + (iconFont() ? ' material-icons' : '');
+                button.textContent = iconFont() ? 'play_arrow' : '▶';
+                button.title = fill(L.simOpen, { tool:chosen(ogl()).name });
+                button.setAttribute('aria-label', button.title);
+                button.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); open(mission, waveRow, gameButton); });
+
+                const holder = gameButton.closest('gradient-button') || gameButton;
+                holder.style.display = 'none';
+                holder.insertAdjacentElement('afterend', button);
+            });
+        };
+
+        return { place };
+    })();
+
     const style = document.createElement('style');
     // OGLight's look (1.5.0): its dark gradient boxes, its gold for what stands out, its resource and
     // green/red colours. Taken from OGLight's own CSS variables when OGLight is running; the same values
@@ -910,6 +1124,11 @@ onDomReady(function()
         .orionScanWarning { margin:6px 0; padding:8px 12px; font-size:12px; line-height:16px; color:#ffd7d2; background:linear-gradient(192deg, #4a1f1f, #2a1414 70%);
             box-shadow:inset 0 0 0 1px var(--oc-neg); border-radius:3px; }
         .orionScanWarning b { color:#fff; }
+        .orionSimButton { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; width:28px; height:28px; margin:0; padding:0;
+            font-size:18px; line-height:28px; color:var(--ogl, #ffb800); background:var(--secondary, linear-gradient(192deg, #252e3a, #171c24 70%));
+            border:0; border-radius:3px; box-shadow:0 1px 2px rgba(0,0,0,.5); cursor:pointer; user-select:none; }
+        .orionSimButton:hover { color:#fff; box-shadow:0 0 0 1px var(--ogl, #ffb800); }
+        .orionSimButton:focus-visible { outline:2px solid var(--ogl, #ffb800); outline-offset:2px; }
         @media (max-width:640px) { .orionProfit { grid-template-columns:1fr; } .orionVal { align-items:flex-start; padding:6px 0 0; border-left:0; border-top:1px solid var(--oc-line); }
             .orionRow { grid-template-columns:minmax(0, 1fr) auto; } }
     `;
@@ -2172,12 +2391,13 @@ onDomReady(function()
             const stale = outOfDate();
 
             observer.disconnect();
-            try { archive.tick(); if(stale) render(); }   // the archive returns at once when nothing changed
+            try { archive.tick(); sim.place(); if(stale) render(); }   // the archive and the simulator return at once when nothing changed
             finally { watch(); }
         });
     });
 
     if(document.querySelector('#orionMission, #scannerResultHolder') || KINDS.some(kind => document.querySelector(kind.card))) render();
     archive.tick();
+    sim.place();
     watch();
 });
