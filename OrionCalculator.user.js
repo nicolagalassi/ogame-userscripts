@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OGame Orion Calculator
 // @namespace    https://github.com/nicolagalassi
-// @version      1.4.0
+// @version      1.5.0
 // @description  Project Orion, on every OGame universe: what each scanned anomaly and each active mission pays per hour of lithium production, best first; a launch plan per anomaly that keeps the lithium for the anomalies already under way; how many scans the lithium can pay for without starving them; and an archive with daily results of every anomaly taken on (level, stars, PvP/PvE, type, lithium, rewards collected, ships received, fuel spent, ships lost). Display only.
 // @author       nicolagalassi
 // @match        https://*.ogame.gameforge.com/game/*
@@ -114,6 +114,16 @@
   ‹ › scroll it a week); the ships received and lost by type; "Other" rewards with the same name added up;
   and the anomalies that APPEARED in the period (1.3.4; before, every anomaly still alive in it was listed),
   with the period's own figures (search, filters, sorting).
+  INSIDE OGLIGHT (1.5.0): OGLight's own stats window (D W M All, day bars, Expeditions / Raids /
+  Consumption / Average / Total) gets an "Orion" line for the period chosen there - rewards + ships
+  received − ships lost, in OGLight's columns - and an "Orion" button that opens the panel above for that
+  period. The panel itself opens inside OGLight's popup (its backdrop, ✕ and screenshot button) when
+  OGLight is running, in its own window otherwise. On an Italian game OGLight's English labels in that
+  window are shown in Italian. Display only: OGLight's data is never written.
+  ITALIAN AND OGLIGHT'S LOOK (1.5.0): every line on the scanner and the missions is written in Italian on
+  an Italian game (English otherwise), and drawn in OGLight's style - its dark gradient boxes, gold for
+  the best anomaly, green / amber / red for what fits, is short or is at risk - from OGLight's own CSS
+  variables when it runs, the same values otherwise.
   Export: a CSV with one line per day, or the whole archive as JSON (files saved on your own computer,
   only when clicked).
   Under the left menu, like OGLight's daily expedition box, a small box shows TODAY's rewards collected
@@ -140,6 +150,60 @@ const onDomReady = fn => document.readyState === 'loading' ? document.addEventLi
 onDomReady(function()
 {
     'use strict';
+
+    // Language of the game page (Italian or English; anything else gets English). Used for every text this
+    // script writes: the lines on the scanner and the missions (L below) and the archive (T further down).
+    const LANG = /^it/i.test(document.documentElement.lang || navigator.language || '') ? 'it' : 'en';
+    const L = ({
+        it: {
+            overDue:'scaduta, da riscattare ora', endsIn:'finisce tra {t}', soFar:' (finora)', back:'reso',
+            scansNow:'Scansioni possibili ora:', each:'ciascuna', keepAll:'riscattabili tutte le anomalie in corso', keepNone:'niente da parte: nessuna in corso', free:'libero',
+            alreadyShort:'le anomalie in corso sono già scoperte di', oneScanCosts:'una scansione costa',
+            warnTitle:'⚠ Attenzione:', warnText:'scansionare ora lascia troppo poco litio per riscattare tutte le anomalie in corso.',
+            warnShort:'Sono già scoperte di {v}, prima di qualsiasi scansione.', warnFree:'Libero solo {v} e una scansione costa {c}.',
+            allIgnored:'Nessuna anomalia in corso viene contata: quelle ricordate sono tutte ignorate.',
+            noneKnown:'Nessuna anomalia in corso ricordata. Se ne hai, apri una volta la scheda Missioni così il loro litio viene contato.',
+            stillToPay:n => `Litio ancora da pagare per <b>${n}</b> anomali${n > 1 ? 'e' : 'a'} in corso:`,
+            partial:'costo finora - totale non ancora noto', ignore:'ignora', ignoreHint:'Togli questa anomalia dal litio ancora da pagare',
+            ignoredList:'Ignorate da te, non contate:', countAgain:'conta di nuovo',
+            rewards:'ricompense', noCost:'nessun costo in litio indicato', perHour:'MSU per ora di litio', perMillion:'MSU per 1M di litio',
+            redeeming:'riscatto = <b>{t}</b> di produzione', isFree:'<b>gratis</b> - il litio che restituisce copre il costo',
+            lithiumPaidBack:'litio <b>{c}</b> pagato, <b>{l}</b> reso',
+            planHint:'Litio ora più {t} di produzione, riscattato alla fine, tenendo da parte quello che servirà alle anomalie in corso alla loro fine:',
+            noneRemembered:' nessuna ricordata.', ownBack:'Il litio reso da questa anomalia ({v}) arriva con il riscatto, quindi non può pagarlo.',
+            heldBack:'(<b>{v}</b> tenuto da parte per {n} in corso)',
+            launchAll:'lancio ora: <b>{f}</b> litio libero alla fine{h} riscatta <b>tutte le {w} ondate</b>, ≈<b>{m}</b> MSU',
+            launchSome:'lancio ora: <b>{f}</b> litio libero alla fine{h} riscatta <b>{c}/{w} ondate</b>, ≈<b>{m}</b> MSU',
+            neverAll:' · non tutte le {w}: la produzione di litio si ferma prima', allIfLater:' · tutte le {w} se lanciata tra <b>{t}</b> o più tardi',
+            toggleHint:'Se il litio che serve ancora a questa anomalia viene tenuto da parte nei piani dello scanner',
+            ignored:'☐ ignorata nella pianificazione del litio - clic per contarla', counted:'☑ contata nella pianificazione del litio - clic per ignorarla',
+            notCounted:'non contati: ' },
+        en: {
+            overDue:'over, due now', endsIn:'ends in {t}', soFar:' (so far)', back:'back',
+            scansNow:'Scans you can make now:', each:'each', keepAll:'every anomaly under way redeemable', keepNone:'nothing back - none under way', free:'free',
+            alreadyShort:'the anomalies under way are already short by', oneScanCosts:'one scan costs',
+            warnTitle:'⚠ Warning:', warnText:'scanning now leaves too little lithium to redeem every anomaly under way.',
+            warnShort:'They are already short by {v}, before any scan.', warnFree:'Only {v} is free and one scan costs {c}.',
+            allIgnored:'No anomaly under way counts: every one remembered is ignored.',
+            noneKnown:'No anomaly under way is remembered. If you have some, open the missions tab once so their lithium is counted.',
+            stillToPay:n => `Lithium still to pay for <b>${n}</b> anomal${n > 1 ? 'ies' : 'y'} under way:`,
+            partial:'cost so far - total not known yet', ignore:'ignore', ignoreHint:'Leave this anomaly out of the lithium still to pay',
+            ignoredList:'Ignored by you, not counted:', countAgain:'count again',
+            rewards:'rewards', noCost:'no lithium cost shown', perHour:'MSU per hour of lithium', perMillion:'MSU per 1M lithium',
+            redeeming:'redeeming = <b>{t}</b> of production', isFree:'<b>free</b> - the lithium it gives back covers its cost',
+            lithiumPaidBack:'lithium <b>{c}</b> paid, <b>{l}</b> back',
+            planHint:'Lithium now plus {t} of production, collected at the end, keeping back what the anomalies under way will need when they end:',
+            noneRemembered:' none remembered.', ownBack:'This anomaly\'s own {v} lithium back arrives with the collection, so it cannot pay for it.',
+            heldBack:'(<b>{v}</b> held back for {n} under way)',
+            launchAll:'launch now: <b>{f}</b> lithium free at the end{h} collects <b>all {w} waves</b>, ≈<b>{m}</b> MSU',
+            launchSome:'launch now: <b>{f}</b> lithium free at the end{h} collects <b>{c}/{w} waves</b>, ≈<b>{m}</b> MSU',
+            neverAll:' · not all {w}: lithium production stops before it gets there', allIfLater:' · all {w} if launched <b>{t}</b> from now or later',
+            toggleHint:'Whether the lithium this anomaly still needs is held back in the scanner\'s plans',
+            ignored:'☐ ignored in lithium planning - click to count it', counted:'☑ counted in lithium planning - click to ignore',
+            notCounted:'not counted: ' },
+    })[LANG];
+    // "{x}" placeholders filled from an object
+    const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, k) => k in values ? values[k] : all);
 
     const parseNumber = text => parseInt(String(text || '').replace(/[^\d]/g, ''), 10) || 0;
 
@@ -501,9 +565,9 @@ onDomReady(function()
         saveLedger(ledger);
     };
 
-    const endsIn = r => r.endAt <= Date.now() ? 'over, due now' : 'ends in ' + hoursText((r.endAt - Date.now()) / 3600000);
-    const recordList = records => records.map(r => `${r.name} [${r.coords}] ${compact(r.cost)}` + (r.partial ? ' (so far)' : '') +
-        (r.lithium ? ` −${compact(r.lithium)} back` : '') + `, ${endsIn(r)}`).join('\n  ');
+    const endsIn = r => r.endAt <= Date.now() ? L.overDue : fill(L.endsIn, { t:hoursText((r.endAt - Date.now()) / 3600000) });
+    const recordList = records => records.map(r => `${r.name} [${r.coords}] ${compact(r.cost)}` + (r.partial ? L.soFar : '') +
+        (r.lithium ? ` −${compact(r.lithium)} ${L.back}` : '') + `, ${endsIn(r)}`).join('\n  ');
 
     // How many scans the bar can pay for right now. A scan is paid on the spot, so the lithium free for
     // scans is the lowest the bar would go from NOW onwards, given every anomaly under way paid at its
@@ -547,10 +611,10 @@ onDomReady(function()
         if(scans)
         {
             box.innerHTML += scans.count > 0
-                ? `<div class="orionReserveScans">Scans you can make now: <b>${scans.count}</b> at <b>${compact(scans.cost)}</b> each, ` +
-                  `keeping ${records.length ? 'every anomaly under way redeemable' : 'nothing back - none under way'} (<b>${compact(scans.free)}</b> free)</div>`
-                : `<div class="orionReserveScans orionProfitShortText">Scans you can make now: <b>0</b> - ` +
-                  (scans.free < 0 ? `the anomalies under way are already short by <b>${compact(-scans.free)}</b>` : `<b>${compact(scans.free)}</b> free, one scan costs <b>${compact(scans.cost)}</b>`) + `</div>`;
+                ? `<div class="orionReserveScans">${L.scansNow} <b>${scans.count}</b> × <b>${compact(scans.cost)}</b> ${L.each} · ` +
+                  `${records.length ? L.keepAll : L.keepNone} (<b>${compact(scans.free)}</b> ${L.free})</div>`
+                : `<div class="orionReserveScans orionProfitShortText">${L.scansNow} <b>0</b> - ` +
+                  (scans.free < 0 ? `${L.alreadyShort} <b>${compact(-scans.free)}</b>` : `<b>${compact(scans.free)}</b> ${L.free}, ${L.oneScanCosts} <b>${compact(scans.cost)}</b>`) + `</div>`;
         }
 
         // The case that costs something: anomalies are under way and one more scan would leave one of them
@@ -563,35 +627,35 @@ onDomReady(function()
             const warning = document.createElement('div');
             warning.className = 'orionScanWarning';
             warning.innerHTML =
-                `<b>⚠ Warning:</b> scanning now leaves too little lithium to redeem every anomaly under way. ` +
+                `<b>${L.warnTitle}</b> ${L.warnText} ` +
                 (scans.free < 0
-                    ? `They are already short by <b>${compact(-scans.free)}</b>, before any scan.`
-                    : `Only <b>${compact(scans.free)}</b> is free and one scan costs <b>${compact(scans.cost)}</b>.`);
+                    ? fill(L.warnShort, { v:`<b>${compact(-scans.free)}</b>` })
+                    : fill(L.warnFree, { v:`<b>${compact(scans.free)}</b>`, c:`<b>${compact(scans.cost)}</b>` }));
             panel.insertAdjacentElement('afterend', warning);
         }
 
         if(!records.length && ignoredRecords().length)
         {
-            box.innerHTML += 'No anomaly under way counts: every one remembered is ignored.';
+            box.innerHTML += L.allIgnored;
         }
         else if(!records.length)
         {
-            box.innerHTML += 'No anomaly under way is remembered. If you have some, open the missions tab once so their lithium is counted.';
+            box.innerHTML += L.noneKnown;
         }
         else
         {
             const total = records.reduce((sum, r) => sum + (r.cost || 0) - (r.lithium || 0), 0);
-            box.innerHTML += `Lithium still to pay for <b>${records.length}</b> anomal${records.length > 1 ? 'ies' : 'y'} under way: <b>${compact(total)}</b>` +
+            box.innerHTML += `<div class="orionReserveHead">${L.stillToPay(records.length)} <b>${compact(total)}</b></div>` +
                 records.map(r => `<div class="orionReserveRow">${r.name} [${r.coords}] · <b>${compact(r.cost)}</b>` +
-                    (r.partial ? ' <span class="orionProfitShortText">cost so far - total not known yet</span>' : '') +
-                    (r.lithium ? ` · ${compact(r.lithium)} back` : '') + ` · ${endsIn(r)}` +
-                    ` · <a class="orionIgnoreLink" data-orion-ignore="${r.coords}" title="Leave this anomaly out of the lithium still to pay">ignore</a></div>`).join('');
+                    (r.partial ? ` <span class="orionProfitShortText">${L.partial}</span>` : '') +
+                    (r.lithium ? ` · ${compact(r.lithium)} ${L.back}` : '') + ` · ${endsIn(r)}` +
+                    ` · <a class="orionIgnoreLink" data-orion-ignore="${r.coords}" title="${L.ignoreHint}">${L.ignore}</a></div>`).join('');
         }
 
         const skipped = ignoredRecords();
         if(skipped.length)
-            box.innerHTML += `<div class="orionReserveIgnored">Ignored by you, not counted: ` +
-                skipped.map(r => `${r.name} [${r.coords}] · ${compact(r.cost)} <a class="orionIgnoreLink" data-orion-ignore="${r.coords}">count again</a>`).join(' · ') + `</div>`;
+            box.innerHTML += `<div class="orionReserveIgnored">${L.ignoredList} ` +
+                skipped.map(r => `${r.name} [${r.coords}] · ${compact(r.cost)} <a class="orionIgnoreLink" data-orion-ignore="${r.coords}">${L.countAgain}</a>`).join(' · ') + `</div>`;
 
         // before the list, not inside it: the game owns that container
         holder.insertAdjacentElement('beforebegin', box);
@@ -630,7 +694,7 @@ onDomReady(function()
 
             if(!data.cost)
             {
-                box.innerHTML = `<span>rewards <b>${compact(data.msu)}</b> MSU</span><span class="orionProfitMuted">no lithium cost shown</span>`;
+                box.innerHTML = `<span>${L.rewards} <b>${compact(data.msu)}</b> MSU</span><span class="orionProfitMuted">${L.noCost}</span>`;
             }
             else
             {
@@ -638,7 +702,7 @@ onDomReady(function()
                 // One that gives back at least as much costs nothing: it ranks above every other, and among
                 // those the larger reward wins.
                 const net = data.cost - data.lithium;
-                const unit = perHour > 0 ? 'MSU per hour of lithium' : 'MSU per 1M lithium';
+                const unit = perHour > 0 ? L.perHour : L.perMillion;
 
                 if(net > 0)
                 {
@@ -647,16 +711,16 @@ onDomReady(function()
                     index = perHour > 0 ? data.msu * perHour / net : data.msu * 1e6 / net;
                     box.innerHTML =
                         `<span class="orionProfitIndex"><b>${compact(index)}</b> ${unit}</span>` +
-                        (perHour > 0 ? `<span>redeeming = <b>${hoursText(net / perHour)}</b> of production</span>` : '');
+                        (perHour > 0 ? `<span>${fill(L.redeeming, { t:hoursText(net / perHour) })}</span>` : '');
                 }
                 else
                 {
                     index = 1e18 + data.msu;
-                    box.innerHTML = `<span class="orionProfitIndex"><b>free</b> - the lithium it gives back covers its cost</span>`;
+                    box.innerHTML = `<span class="orionProfitIndex">${L.isFree}</span>`;
                 }
 
-                box.innerHTML += `<span>rewards <b>${compact(data.msu)}</b> MSU</span>` +
-                    (data.lithium ? `<span>lithium <b>${compact(data.cost)}</b> paid, <b>${compact(data.lithium)}</b> back</span>` : '');
+                box.innerHTML += `<span>${L.rewards} <b>${compact(data.msu)}</b> MSU</span>` +
+                    (data.lithium ? `<span>${fill(L.lithiumPaidBack, { c:compact(data.cost), l:compact(data.lithium) })}</span>` : '');
 
                 const shape = kind.mission ? kind.mission(card) : null;
                 const plan = shape ? launchPlan(data, shape.hours, shape.waves, perHour, kind.coords(card)) : null;
@@ -666,17 +730,17 @@ onDomReady(function()
                     const line = document.createElement('span');
                     line.className = 'orionProfitPlan' + (plan.covered < plan.waves ? ' orionProfitShort' : '');
                     line.title =
-                        `Lithium now plus ${hoursText(shape.hours)} of production, collected at the end, keeping back what the anomalies under way will need when they end:` +
-                        (plan.due.length ? `\n  ${recordList(plan.due)}` : ' none remembered.') +
-                        (data.lithium ? `\nThis anomaly's own ${compact(data.lithium)} lithium back arrives with the collection, so it cannot pay for it.` : '');
+                        fill(L.planHint, { t:hoursText(shape.hours) }) +
+                        (plan.due.length ? `\n  ${recordList(plan.due)}` : L.noneRemembered) +
+                        (data.lithium ? '\n' + fill(L.ownBack, { v:compact(data.lithium) }) : '');
 
-                    const heldText = plan.reserved > 0 ? ` (<b>${compact(plan.reserved)}</b> held back for ${plan.due.length} under way)` : '';
+                    const heldText = plan.reserved > 0 ? ' ' + fill(L.heldBack, { v:compact(plan.reserved), n:plan.due.length }) : '';
                     line.innerHTML = plan.covered >= plan.waves
-                        ? `launch now: <b>${compact(plan.free)}</b> lithium free at the end${heldText} collects <b>all ${plan.waves} waves</b>, ≈<b>${compact(plan.msu)}</b> MSU`
-                        : `launch now: <b>${compact(Math.max(0, plan.free))}</b> lithium free at the end${heldText} collects <b>${plan.covered}/${plan.waves} waves</b>, ≈<b>${compact(plan.msu)}</b> MSU` +
+                        ? fill(L.launchAll, { f:compact(plan.free), h:heldText, w:plan.waves, m:compact(plan.msu) })
+                        : fill(L.launchSome, { f:compact(Math.max(0, plan.free)), h:heldText, c:plan.covered, w:plan.waves, m:compact(plan.msu) }) +
                           (plan.wait === null
-                              ? ` · not all ${plan.waves}: lithium production stops before it gets there`
-                              : ` · all ${plan.waves} if launched <b>${hoursText(plan.wait)}</b> from now or later`);
+                              ? fill(L.neverAll, { w:plan.waves })
+                              : fill(L.allIfLater, { w:plan.waves, t:hoursText(plan.wait) }));
                     box.appendChild(line);
                 }
             }
@@ -689,8 +753,8 @@ onDomReady(function()
                 const toggle = document.createElement('a');
                 toggle.className = 'orionIgnoreLink' + (off ? ' orionIgnored' : '');
                 toggle.setAttribute('data-orion-ignore', ownCoords);
-                toggle.title = 'Whether the lithium this anomaly still needs is held back in the scanner\'s plans';
-                toggle.textContent = off ? '☐ ignored in lithium planning - click to count it' : '☑ counted in lithium planning - click to ignore';
+                toggle.title = L.toggleHint;
+                toggle.textContent = off ? L.ignored : L.counted;
                 box.appendChild(toggle);
             }
 
@@ -699,7 +763,7 @@ onDomReady(function()
             {
                 const extra = document.createElement('span');
                 extra.className = 'orionProfitMuted';
-                extra.textContent = 'not counted: ' + data.excluded.join(', ');
+                extra.textContent = L.notCounted + data.excluded.join(', ');
                 box.appendChild(extra);
             }
 
@@ -769,28 +833,36 @@ onDomReady(function()
     };
 
     const style = document.createElement('style');
+    // OGLight's look (1.5.0): its dark gradient boxes, its gold for what stands out, its resource and
+    // green/red colours. Taken from OGLight's own CSS variables when OGLight is running; the same values
+    // written out as fallbacks, so the look does not depend on it.
     style.textContent = `
-        .orionProfit { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 14px; margin:6px 0 2px; padding:5px 8px;
-            font-size:11px; color:#a9b7c6; background:rgba(0,0,0,.28); border-radius:3px; }
+        .orionProfit, .orionReserve { --oc-box:var(--secondary, linear-gradient(192deg, #252e3a, #171c24 70%)); --oc-gold:var(--ogl, #ffb800);
+            --oc-good:#35cf95; --oc-warn:var(--amber, #ffa000); --oc-text:#a6b1bd; --oc-muted:#6f7d8a; --oc-link:var(--texthighlight, #6dbbb3); }
+        .orionProfit { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 14px; margin:6px 0 2px; padding:6px 9px;
+            font-size:11px; color:var(--oc-text); background:var(--oc-box); border-radius:3px; box-shadow:0 1px 2px rgba(0,0,0,.4); }
         .orionProfit b { color:#fff; }
         .orionProfit .orionProfitIndex { font-size:13px; }
-        .orionProfit .orionProfitMuted { color:#7c8a99; }
-        .orionProfitBest { outline:2px solid #ffb800; outline-offset:-2px; }
-        .orionProfitBest .orionProfitIndex b { color:#ffb800; }
-        .orionProfit .orionProfitPlan { flex-basis:100%; padding-top:3px; border-top:1px solid rgba(255,255,255,.06); color:#8fd19e; }
-        .orionProfit .orionProfitPlan.orionProfitShort { color:#e0b25a; }
-        .orionReserve { margin:4px 0 8px; padding:6px 9px; font-size:11px; color:#a9b7c6; background:rgba(0,0,0,.35); border:1px solid rgba(224,178,90,.35); border-radius:3px; }
+        .orionProfit .orionProfitIndex b { color:var(--msu, #c7c7c7); }
+        .orionProfit .orionProfitMuted { color:var(--oc-muted); }
+        .orionProfitBest { outline:2px solid var(--ogl, #ffb800); outline-offset:-2px; }
+        .orionProfitBest .orionProfit .orionProfitIndex b { color:var(--oc-gold); }
+        .orionProfit .orionProfitPlan { flex-basis:100%; padding-top:4px; border-top:1px solid rgba(255,255,255,.06); color:var(--oc-good); }
+        .orionProfit .orionProfitPlan.orionProfitShort { color:var(--oc-warn); }
+        .orionReserve { margin:4px 0 8px; padding:7px 10px; font-size:11px; color:var(--oc-text); background:var(--oc-box); border-radius:3px;
+            border-left:3px solid var(--oc-gold); box-shadow:0 1px 2px rgba(0,0,0,.4); }
         .orionReserve b { color:#fff; }
-        .orionReserve .orionReserveRow { margin-top:2px; color:#8d9bab; }
-        .orionReserve .orionReserveIgnored { margin-top:4px; color:#7c8a99; }
-        .orionIgnoreLink { color:#6fa8dc !important; cursor:pointer; text-decoration:none !important; }
-        .orionIgnoreLink:hover { text-decoration:underline !important; }
+        .orionReserve .orionReserveHead { color:#9dbddd; }
+        .orionReserve .orionReserveRow { margin-top:3px; padding:2px 6px; color:var(--oc-text); background:rgba(0,0,0,.18); border-radius:3px; }
+        .orionReserve .orionReserveIgnored { margin-top:5px; color:var(--oc-muted); }
+        .orionIgnoreLink { color:var(--texthighlight, #6dbbb3) !important; cursor:pointer; text-decoration:none !important; }
+        .orionIgnoreLink:hover { color:#fff !important; }
         .orionProfit .orionIgnoreLink { flex-basis:100%; }
-        .orionProfit .orionIgnoreLink.orionIgnored { color:#e0b25a !important; }
-        .orionReserve .orionProfitShortText { color:#e0b25a; }
-        .orionReserve .orionReserveScans { margin-bottom:4px; font-size:12px; color:#8fd19e; }
-        .orionScanWarning { margin:6px 0; padding:7px 10px; font-size:12px; color:#ffd7d2; background:rgba(160,30,20,.45);
-            border:1px solid #e0533f; border-radius:3px; }
+        .orionProfit .orionIgnoreLink.orionIgnored { color:var(--amber, #ffa000) !important; }
+        .orionReserve .orionProfitShortText { color:var(--oc-warn); }
+        .orionReserve .orionReserveScans { margin-bottom:5px; font-size:12px; color:var(--oc-good); }
+        .orionScanWarning { margin:6px 0; padding:7px 10px; font-size:12px; color:#ffd7d2; background:linear-gradient(192deg, #4a1f1f, #2a1414 70%);
+            border-left:3px solid var(--red, #f9392b); border-radius:3px; box-shadow:0 1px 2px rgba(0,0,0,.4); }
         .orionScanWarning b { color:#fff; }
     `;
     document.head.appendChild(style);
@@ -804,13 +876,12 @@ onDomReady(function()
     const archive = (() =>
     {
         // ---------- language ----------
-        const LANG = /^it/i.test(document.documentElement.lang || navigator.language || '') ? 'it' : 'en';
         const T = ({
-            it: { button:'Archivio anomalie', menu:'Orion stats', title:'Anomalie Orion: risultati giornalieri', search:'Cerca nome o coordinate…', all:'tutte',
+            it: { button:'Archivio anomalie', menu:'Statistiche Orion', title:'Anomalie Orion: risultati giornalieri', search:'Cerca nome o coordinate…', all:'tutte',
                   mode:'Modalità', kind:'Tipologia', stars:'Stelle', status:'Stato', running:'in corso', collected:'riscattata', expired:'scaduta',
                   spawned:'Apparsa', name:'Nome', coords:'Coord.', level:'Liv.', waves:'Ondate', paid:'Litio pagato', back:'Litio reso',
                   gain:'Ricompense', fuel:'Carburante', lost:'Navi perse', lostShort:'Navi perse', costs:'Costi: navi perse + carburante', gainAll:'Ricompense + navi ricevute',
-                  net:'Bilancio', netHint:'ricompense + navi ricevute − navi perse − carburante (litio a parte)', other:'Altro', shipsGot:'Navi ricevute', shipsGotShort:'Ships reward', lithium:'Litio netto speso',
+                  net:'Bilancio', netHint:'ricompense + navi ricevute − navi perse − carburante (litio a parte)', other:'Altro', shipsGot:'Navi ricevute', shipsGotShort:'Navi ricevute', lithium:'Litio netto speso',
                   paidShort:'pagato', backShort:'reso', anomalies:'Anomalie', collectionsShort:'riscatti', wavesShort:'ondate',
                   ships:'navi', battlesShort:'battaglie', day:'Giorno', daysShort:'giorni', allTime:'Tutto', today:'Oggi',
                   prevDay:'Giorno prima', nextDay:'Giorno dopo', lastDays:'Ultimi {n} giorni fino a {d}',
@@ -819,7 +890,13 @@ onDomReady(function()
                   csv:'CSV per giorno', json:'Esporta JSON', clear:'Svuota archivio', close:'Chiudi',
                   confirmClear:"Cancellare tutto l'archivio delle anomalie (anche carburante e battaglie)? Non si può annullare.", confirmDel:'Togliere questa anomalia dall\'archivio?',
                   empty:'Ancora nessuna anomalia registrata. Apri la scheda Missioni di Orion: le anomalie elencate vengono salvate qui.',
-                  note:'Salvato solo in questo browser. Ricompense: quando accetti il riscatto. Carburante: quando invii una flotta verso un\'anomalia. Navi perse: quando apri i rapporti di combattimento nella posta.' },
+                  note:'Salvato solo in questo browser. Ricompense: quando accetti il riscatto. Carburante: quando invii una flotta verso un\'anomalia. Navi perse: quando apri i rapporti di combattimento nella posta.',
+                  oglRow:'Orion', oglOpen:'Orion',
+                  oglOpenHint:'Apri le statistiche Orion di questo periodo',
+                  oglRowHint:'Anomalie Orion nel periodo scelto: ricompense riscattate + navi ricevute − navi perse ({n} riscatti, {w} ondate). Il carburante è già nella riga Consumo di OGLight. Totale, Media e barre di OGLight non contano Orion.',
+                  // OGLight's own stats window is in English only: on an Italian game its labels are shown in Italian
+                  oglLabels:{ expeditions:'Spedizioni', raids:'Raid', consumption:'Consumo', average:'Media', total:'Totale' },
+                  oglNoExpe:'Nessun dato di spedizione' },
             en: { button:'Anomaly archive', menu:'Orion stats', title:'Orion anomalies: daily results', search:'Search name or coordinates…', all:'all',
                   mode:'Mode', kind:'Type', stars:'Stars', status:'Status', running:'running', collected:'collected', expired:'expired',
                   spawned:'Appeared', name:'Name', coords:'Coords', level:'Lvl', waves:'Waves', paid:'Lithium paid', back:'Lithium back',
@@ -833,7 +910,11 @@ onDomReady(function()
                   csv:'CSV per day', json:'Export JSON', clear:'Clear archive', close:'Close',
                   confirmClear:'Delete the whole anomaly archive (fuel and battles too)? This cannot be undone.', confirmDel:'Remove this anomaly from the archive?',
                   empty:'No anomaly recorded yet. Open the Orion missions tab: the anomalies listed there are saved here.',
-                  note:'Stored in this browser only. Rewards: when you accept a collection. Fuel: when you send a fleet to an anomaly. Ships lost: when you open your combat reports.' },
+                  note:'Stored in this browser only. Rewards: when you accept a collection. Fuel: when you send a fleet to an anomaly. Ships lost: when you open your combat reports.',
+                  oglRow:'Orion', oglOpen:'Orion',
+                  oglOpenHint:'Open the Orion stats for this period',
+                  oglRowHint:'Orion anomalies in the chosen period: rewards collected + ships received − ships lost ({n} collections, {w} waves). Fuel is already in OGLight\'s Consumption line. OGLight\'s Total, Average and bars do not count Orion.',
+                  oglLabels:null, oglNoExpe:'' },
         })[LANG];
 
         // ---------- helpers ----------
@@ -1569,13 +1650,24 @@ onDomReady(function()
             tip.style.top = Math.max(0, event.clientY - box.top - 10) + 'px';
         };
 
+        // OGLight's popup (1.5.0): with OGLight running, the panel opens inside OGLight's own popup - its
+        // backdrop, its ✕ and its screenshot button - like OGLight's expedition stats, instead of a window of
+        // our own. Only its public open()/close() are used, through window.ogl, as for the MSU ratio above.
+        // Without OGLight (or an OGLight without _popup) the panel keeps its own window.
+        const oglPopup = () => { try { const p = window.ogl?._popup; return typeof p?.open === 'function' && typeof p?.close === 'function' ? p : null; } catch(e) { return null; } };
+
         const openModal = (event, opensToday = false) =>
         {
-            if(document.querySelector('#orionArchiveModal')) return;
+            const open = document.querySelector('#orionArchiveModal');
+            // OGLight's ✕ only hides its popup and leaves the panel in it: an old, hidden panel is dropped.
+            if(open && open.closest('.ogl_popup:not(.ogl_active)')) open.remove();
+            else if(open) return;
+            const popup = oglPopup();
             if(opensToday) { view.day = view.chartEnd = dayKey(Date.now()); view.range = 'day'; }
 
             const modal = document.createElement('div');
             modal.id = 'orionArchiveModal';
+            if(popup) modal.classList.add('oaInOgl');
             modal.innerHTML = `<div class="oaWindow">
                 <div class="oaHead"><b>${T.title}</b>
                     <span class="oaNav">
@@ -1584,16 +1676,18 @@ onDomReady(function()
                         <span class="oaSeg"><button data-range="day">${T.day}</button><button data-range="7">7 ${T.daysShort}</button><button data-range="30">30 ${T.daysShort}</button><button data-range="all">${T.allTime}</button></span>
                     </span>
                     <span class="oaActions"><button data-a="csv">${T.csv}</button><button data-a="json">${T.json}</button>
-                    <button data-a="clear">${T.clear}</button><button data-a="close">${T.close}</button></span></div>
+                    <button data-a="clear">${T.clear}</button>${popup ? '' : `<button data-a="close">${T.close}</button>`}</span></div>
                 <div class="oaBody"></div>
                 <div class="oaNote">${T.note}</div></div>`;
-            document.body.appendChild(modal);
+            const close = () => popup ? popup.close() : modal.remove();
+            if(popup) popup.open(modal, true);
+            else document.body.appendChild(modal);
 
             modal.addEventListener('click', event =>
             {
-                if(event.target === modal) return modal.remove();
+                if(!popup && event.target === modal) return close(); // own window: a click on the backdrop closes it
                 const action = event.target.closest('[data-a]')?.getAttribute('data-a');
-                if(action === 'close') return modal.remove();
+                if(action === 'close') return close();
                 if(action === 'csv') exportCsv();
                 if(action === 'json') download('orion-anomalies.json', JSON.stringify(loadDb(), null, 1), 'application/json');
                 if(action === 'clear' && confirm(T.confirmClear)) { save(DB_KEY, { entries:{}, fuel:[], battles:{} }); updateButtons(); }
@@ -1708,15 +1802,97 @@ onDomReady(function()
                 <div class="otbGrid">${cell('otbM', 'M', t.metal)}${cell('otbC', 'C', t.crystal)}${cell('otbD', 'D', t.deuterium)}${cell('otbMsu', 'MSU', net(t))}</div>`;
         };
 
+        // ---------- inside OGLight's own stats window (1.5.0) ----------
+        // OGLight's stats window (its day bars and its Expeditions / Raids / Consumption / Average / Total
+        // table) gets an "Orion" line for the period chosen there, in OGLight's own markup, and an "Orion"
+        // button after its D W M All buttons and month arrows that opens the full Orion stats for that period.
+        // Display only: nothing is written into OGLight's data (ogl.db.stats); the figures come from this
+        // script's own archive. OGLight rebuilds the window on every range change, so the observer puts the
+        // line back each time. OGLight's Total, Average and bars are left as OGLight computed them: they do
+        // not include Orion (said in the line's tooltip). Fuel is not in the Orion line: OGLight's
+        // Consumption line already counts every fleet sent, anomaly flights included.
+        // Needs OGLight's window.ogl._stats.displayedRange and .ogl_sumTable (OGLight 5.3.3 - 5.4.2);
+        // without them nothing is added.
+        const padKey = key => String(key || '').replace(/\b(\d)\b/g, '0$1');
+        // OGLight's days are server days: its own client-to-server offset (whole hours) moves our timestamps
+        // onto the server clock before they are cut into days.
+        const serverDayKey = at => { let off = 0; try { off = Number(window.ogl?._time?.clientTimeZoneOffset) || 0; } catch(e) { /* no OGLight */ } return dayKey(at + off); };
+        const oglRange = () =>
+        {
+            try { const r = window.ogl?._stats?.displayedRange; return r?.start && r?.end ? [padKey(r.start), padKey(r.end)] : null; }
+            catch(e) { return null; }
+        };
+
+        const placeInOglStats = () =>
+        {
+            const stats = document.querySelector('.ogl_popup.ogl_active .ogl_stats');
+            if(!stats || stats.querySelector('.orionOglRow')) return;
+            const table = stats.querySelector('.ogl_sumTable');
+            const range = oglRange();
+            if(!table || !range || table.children.length < 3) return;
+            const [start, end] = range;
+
+            const t = allEvents(loadDb()).filter(ev => { const k = serverDayKey(ev.at || 0); return k >= start && k <= end; }).reduce(add, blank());
+            const res = { metal:t.metal, crystal:t.crystal, deut:t.deuterium };
+            const ships = (list, sign) => Object.entries(list).forEach(([id, n]) =>
+            {
+                if(!SHIPS[id]) return;
+                res.metal += sign * SHIPS[id][2] * n; res.crystal += sign * SHIPS[id][3] * n; res.deut += sign * SHIPS[id][4] * n;
+            });
+            ships(t.got, 1);
+            ships(t.lost, -1);
+
+            const cell = (cls, value) => `<div class="${cls}">${t.collections || t.battles ? `<span class="ogl_unit${value < 0 ? ' ogl_danger' : ''}">${compact(value)}</span>` : '-'}</div>`;
+            const row = document.createElement('div');
+            row.className = 'orionOglRow';
+            row.title = T.oglRowHint.replace('{n}', t.collections).replace('{w}', t.waves);
+            row.innerHTML = `<div class="ogl_statsRecapHeader">${T.oglRow}</div><div>${t.collections || '-'}</div>` +
+                cell('ogl_metal', res.metal) + cell('ogl_crystal', res.crystal) + cell('ogl_deut', res.deut) +
+                cell('ogl_msu', toMSU(res.metal, res.crystal, res.deut)) + '<div class="ogl_dm">-</div><div class="ogl_artefact">-</div>';
+            table.children[2].insertAdjacentElement('afterend', row);   // after OGLight's Raids line
+
+            const buttons = stats.querySelector('.ogl_statsMonth');
+            if(buttons && !buttons.querySelector('.orionOglOpen'))
+            {
+                const open = document.createElement('div');
+                open.className = 'ogl_button orionOglOpen';
+                open.textContent = T.oglOpen;
+                open.title = T.oglOpenHint;
+                open.addEventListener('click', event =>
+                {
+                    // the same period, as near as the Orion stats' own choices go (a day, 7 days, 30 days, all)
+                    const today = dayKey(Date.now());
+                    const days = Math.round((dayStart(end) - dayStart(start)) / 864e5) + 1;
+                    view.day = view.chartEnd = end > today ? today : end;
+                    view.range = days <= 1 ? 'day' : days <= 7 ? '7' : days <= 30 ? '30' : 'all';
+                    openModal(event);
+                });
+                buttons.insertAdjacentElement('beforeend', open);
+            }
+
+            if(T.oglLabels)
+            {
+                table.querySelectorAll('.ogl_statsRecapHeader').forEach(h =>
+                {
+                    const label = T.oglLabels[h.textContent.trim().toLowerCase()];
+                    if(label) h.textContent = label;
+                });
+                const noExpe = stats.querySelector('.ogl_noExpe');
+                const text = noExpe && Array.from(noExpe.childNodes).find(n => n.nodeType === 3 && /no expedition data/i.test(n.textContent));
+                if(text) text.textContent = T.oglNoExpe;
+            }
+        };
+
         const archiveStyle = document.createElement('style');
         archiveStyle.textContent = `
             .orionArchiveBar { margin:4px 0 6px; text-align:right; }
-            .orionArchiveButton { display:inline-block; padding:3px 9px; font-size:11px; color:#d7e3ef !important; background:rgba(0,0,0,.4);
-                border:1px solid rgba(143,209,158,.45); border-radius:3px; text-decoration:none !important; }
-            .orionArchiveButton:hover { border-color:#8fd19e; color:#fff !important; }
-            #orionTodayBox { margin:8px 4px 0; padding:6px 6px 8px; background:rgba(13,16,20,.85); border:1px solid #2c3a47; border-radius:4px;
+            .orionArchiveButton { display:inline-block; padding:3px 10px; font-size:11px; line-height:18px; color:#d7e3ef !important;
+                background:var(--secondary, linear-gradient(192deg, #252e3a, #171c24 70%)); border-radius:3px; text-decoration:none !important;
+                box-shadow:0 1px 2px rgba(0,0,0,.5); }
+            .orionArchiveButton:hover { color:#fff !important; box-shadow:0 0 0 1px var(--ogl, #ffb800); }
+            #orionTodayBox { margin:8px 4px 0; padding:6px 6px 8px; background:var(--secondary, linear-gradient(192deg, #252e3a, #171c24 70%)); border:none; box-shadow:0 1px 2px rgba(0,0,0,.5); border-radius:3px;
                 font:11px Verdana, Arial, sans-serif; color:#a9b7c6; cursor:pointer; }
-            #orionTodayBox:hover { border-color:#3a5068; }
+            #orionTodayBox:hover { box-shadow:0 0 0 1px var(--ogl, #ffb800); }
             #orionTodayBox .otbHead { color:#8fb3d9; font-weight:bold; text-align:center; margin-bottom:6px; }
             #orionTodayBox .otbGrid { display:grid; grid-template-columns:1fr 1fr; gap:6px 4px; }
             #orionTodayBox .otbCell { display:flex; flex-direction:column; align-items:center; gap:2px; }
@@ -1729,6 +1905,10 @@ onDomReady(function()
             #orionArchiveModal { position:fixed; inset:0; z-index:100000; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; }
             #orionArchiveModal .oaWindow { width:min(1250px, 96vw); max-height:92vh; display:flex; flex-direction:column; background:#0d1014;
                 border:1px solid #2c3a47; border-radius:4px; color:#a9b7c6; font:11px Verdana, Arial, sans-serif; box-shadow:0 8px 30px rgba(0,0,0,.7); }
+            .ogl_stats .orionOglRow .ogl_statsRecapHeader { color:#8fb3d9; }
+            .ogl_stats .orionOglOpen { margin-left:10px; padding:0 10px; color:#8fb3d9; }
+            #orionArchiveModal.oaInOgl { position:relative; inset:auto; z-index:auto; display:block; max-width:none; background:#0f1218; }
+            #orionArchiveModal.oaInOgl .oaWindow { width:min(1250px, calc(96vw - 60px)); max-height:none; background:none; border:none; box-shadow:none; }
             #orionArchiveModal .oaHead { display:flex; flex-wrap:wrap; gap:6px 12px; justify-content:space-between; align-items:center; padding:8px 10px;
                 border-bottom:1px solid #2c3a47; color:#fff; font-size:13px; }
             #orionArchiveModal .oaNav { display:flex; align-items:center; gap:4px; font-size:11px; }
@@ -1806,6 +1986,7 @@ onDomReady(function()
             placeMenu();
             readBattles();
             placeBox();
+            placeInOglStats();
             if(!document.querySelector('.orionTabContentWrapper')) return;
             placeButtons();
             sync();
