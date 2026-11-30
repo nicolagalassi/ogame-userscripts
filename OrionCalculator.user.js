@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         OGame Orion Calculator
 // @namespace    https://github.com/nicolagalassi
-// @version      1.3.7
-// @description  Project Orion test server: what each scanned anomaly and each active mission pays per hour of lithium production, best first; a launch plan per anomaly that keeps the lithium for the anomalies already under way; how many scans the lithium can pay for without starving them; and an archive with daily results of every anomaly taken on (level, stars, PvP/PvE, type, lithium, rewards collected, ships received, fuel spent, ships lost). Display only.
+// @version      1.4.0
+// @description  Project Orion, on every OGame universe: what each scanned anomaly and each active mission pays per hour of lithium production, best first; a launch plan per anomaly that keeps the lithium for the anomalies already under way; how many scans the lithium can pay for without starving them; and an archive with daily results of every anomaly taken on (level, stars, PvP/PvE, type, lithium, rewards collected, ships received, fuel spent, ships lost). Display only.
 // @author       nicolagalassi
-// @match        https://s808-en.ogame.gameforge.com/game/*
+// @match        https://*.ogame.gameforge.com/game/*
 // @icon         https://gf1.geo.gfsrv.net/cdn3d/favicon.ico
 // @run-at       document-idle
 // @grant        none
@@ -15,8 +15,12 @@
   OGame Orion Calculator — profitability and lithium planning for Project Orion anomalies.
 
   WHERE IT RUNS
-  Only on the Project Orion test server (s808-en, @match above): Orion does not exist anywhere else yet.
-  When Orion reaches other servers, add their @match lines.
+  Every OGame universe (@match above); until 1.3.7 only the Project Orion test server (s808-en). On a
+  universe without Orion it finds no scanner, mission or Orion message and does nothing. Its data stays
+  per universe: localStorage belongs to each universe's own address (sNNN-xx.ogame.gameforge.com).
+  Text read off the page is understood in Italian and English (the same two languages as its own
+  labels): day/hour letters in durations, ship names in rewards. Numbers, the lithium icon and the
+  game's data attributes do not depend on the language.
 
   It does not need OGLight. When OGLight is running, its MSU ratio (options.msu) is used; otherwise 3:2:1.
   It used to be PART 3 of "OGLight Orion Addons" and was split out so the OGLight fixes and this

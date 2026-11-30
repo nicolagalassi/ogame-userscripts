@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         OGLight Orion Addons
 // @namespace    https://github.com/nicolagalassi
-// @version      0.18.1
-// @description  Add-ons for OGLight on the Project Orion test server: OGLight keeps starting with an Orion building in the build queue, real costs for the Orion buildings in OGLight's own layout (level arrows, to-do list), and a button on every anomaly-mission wave that opens OGLight's battle simulator pre-filled. Display only.
+// @version      0.19.0
+// @description  Add-ons for OGLight for Project Orion, on every OGame universe: OGLight keeps starting with an Orion building in the build queue, real costs for the Orion buildings in OGLight's own layout (level arrows, to-do list), and a button on every anomaly-mission wave that opens OGLight's battle simulator pre-filled. Display only.
 // @author       nicolagalassi
-// @match        https://s808-en.ogame.gameforge.com/game/*
+// @match        https://*.ogame.gameforge.com/game/*
 // @icon         https://gf1.geo.gfsrv.net/cdn3d/favicon.ico
 // @run-at       document-start
 // @grant        none
@@ -15,9 +15,11 @@
   OGLight Orion Addons — small add-ons that run NEXT TO OGLight for Project Orion.
 
   WHERE IT RUNS
-  Only on the Project Orion test server (s808-en, @match above): Orion does not exist anywhere else yet,
-  so there is nothing for it to do on other universes. When Orion reaches other servers, add their
-  @match lines.
+  Every OGame universe (@match above). Born on the Project Orion test server (s808-en), where the costs
+  below were read; since 0.19.0 it runs wherever Orion is. On a universe without Orion it finds no Orion
+  page, building or mission and does nothing. Prices in MANUAL_FORMULAS are the s808-en ones: where a
+  universe charges differently, the price the game shows for the current level still wins (point 1
+  below), so only the other levels on OGLight's arrows could be off.
 
   Three independent parts, each in its own block below and each with its own notes:
   - PART 0 — KEEP OGLIGHT STARTING: an Orion building in the build queue made OGLight's start-up throw
@@ -1154,7 +1156,7 @@ onDomReady(function()
         const mine = ownFleetAt(mission, waveSeconds);
         const o = ogl();
 
-        const server = location.hostname.split('.')[0]; // s808-en
+        const server = location.hostname.split('.')[0]; // e.g. s808-en, s185-it
         const lang = (o?.account?.lang == 'us' ? 'en' : o?.account?.lang == 'ar' ? 'es' : o?.account?.lang) || server.split('-')[1] || 'en';
 
         const attacker = { planet:{ galaxy:target[0], system:target[1], position:target[2] }, research:wave.research, ships:wave.ships };
