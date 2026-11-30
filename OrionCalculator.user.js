@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OGame Orion Calculator
 // @namespace    https://github.com/nicolagalassi
-// @version      1.6.0
+// @version      1.6.1
 // @description  Project Orion, on every OGame universe: what each scanned anomaly and each active mission pays per hour of lithium production, best first; a launch plan per anomaly that keeps the lithium for the anomalies already under way; how many scans the lithium can pay for without starving them; and an archive with daily results of every anomaly taken on (level, stars, PvP/PvE, type, lithium, rewards collected, ships received, fuel spent, ships lost). Display only.
 // @author       nicolagalassi
 // @match        https://*.ogame.gameforge.com/game/*
@@ -9,6 +9,8 @@
 // @run-at       document-idle
 // @grant        none
 // @license      MIT
+// @updateURL    https://raw.githubusercontent.com/nicolagalassi/ogame-userscripts/main/OrionCalculator.user.js
+// @downloadURL  https://raw.githubusercontent.com/nicolagalassi/ogame-userscripts/main/OrionCalculator.user.js
 // ==/UserScript==
 
 /*

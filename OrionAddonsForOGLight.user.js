@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OGLight Orion Addons
 // @namespace    https://github.com/nicolagalassi
-// @version      0.19.0
+// @version      0.19.1
 // @description  Add-ons for OGLight for Project Orion, on every OGame universe: OGLight keeps starting with an Orion building in the build queue, real costs for the Orion buildings in OGLight's own layout (level arrows, to-do list), and a button on every anomaly-mission wave that opens OGLight's battle simulator pre-filled. Display only.
 // @author       nicolagalassi
 // @match        https://*.ogame.gameforge.com/game/*
@@ -9,6 +9,8 @@
 // @run-at       document-start
 // @grant        none
 // @license      MIT
+// @updateURL    https://raw.githubusercontent.com/nicolagalassi/ogame-userscripts/main/OrionAddonsForOGLight.user.js
+// @downloadURL  https://raw.githubusercontent.com/nicolagalassi/ogame-userscripts/main/OrionAddonsForOGLight.user.js
 // ==/UserScript==
 
 /*
